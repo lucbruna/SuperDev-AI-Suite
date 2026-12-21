@@ -7,8 +7,10 @@ animated GIF with Pillow so pipelines never fail.
 from __future__ import annotations
 
 import logging
+import os
 import shutil
 import subprocess
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -129,6 +131,9 @@ def stream_frames_to_video(
         raise ValueError(f"Frame 0 must have shape (height, width, 3); got {first.shape}")
     height, width = first.shape[:2]
 
+    # Encode to a sibling temporary MP4. A failed encode must never replace a
+    # previously valid destination or leave a corrupt file under its final name.
+    temp_out = out.with_name(f".{out.stem}.{uuid.uuid4().hex}.partial{out.suffix}")
     cmd = [
         "ffmpeg", "-y",
         "-f", "rawvideo", "-pix_fmt", "rgb24",
@@ -139,12 +144,15 @@ def stream_frames_to_video(
         "-crf", str(crf),
         "-preset", preset,
         "-pix_fmt", "yuv420p",
-        str(out),
+        str(temp_out),
     ]
+    # Do not use PIPE for stderr: an unread stderr pipe can fill while frames
+    # are being written, deadlocking the encoder before communicate() starts.
     process = subprocess.Popen(
-        cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )
     encoded = 0
+    published = False
     try:
         assert process.stdin is not None
         process.stdin.write(first.tobytes())
@@ -158,16 +166,20 @@ def stream_frames_to_video(
             process.stdin.write(arr.tobytes())
             encoded += 1
         process.stdin.close()
-        # communicate() flushes stdin when the handle is present. It is already
-        # closed after streaming, so detach it before communicate() drains the
-        # output pipes and waits for FFmpeg.
         process.stdin = None
-        _, stderr = process.communicate(timeout=encode_timeout)
+        try:
+            process.wait(timeout=encode_timeout)
+        except subprocess.TimeoutExpired as exc:
+            raise TimeoutError(f"FFmpeg encode timed out after {encode_timeout} seconds") from exc
         if process.returncode != 0:
-            raise RuntimeError(f"FFmpeg encode failed: {stderr.decode()[-1000:]}")
+            raise RuntimeError(f"FFmpeg encode failed with exit code {process.returncode}")
+        if not temp_out.is_file() or temp_out.stat().st_size <= 0:
+            raise RuntimeError("FFmpeg completed without producing a non-empty MP4")
+        os.replace(temp_out, out)
+        published = True
     finally:
-        # On any failure (generator error, mismatched frame, timeout) close
-        # stdin and reap the child so we never leak a pipe or a zombie.
+        # On failure close stdin, reap the child and remove only our temporary
+        # output; an existing valid destination remains untouched.
         if process.stdin is not None:
             try:
                 process.stdin.close()
@@ -176,6 +188,7 @@ def stream_frames_to_video(
         if process.poll() is None:
             process.kill()
             process.wait()
+        temp_out.unlink(missing_ok=True)
 
     return {
         "output_path": str(out),
