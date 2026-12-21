@@ -761,3 +761,52 @@ def test_add_voiceover_keeps_per_scene_failure_visible_without_single_track_fall
     assert result["failed_scene_indices"] == [1]
     assert result["narration_style"] == "per_scene"
     assert calls["single"] == 0
+
+
+def test_vidgrid_scene_missing_requested_narration_fails_generation(monkeypatch, tmp_path):
+    class Planner:
+        def plan(self, prompt, *, num_scenes, duration, timeout):
+            return {
+                "scenes": [{"duration": 10, "description": "Cena", "voiceover_text": "Fala obrigatória."}],
+                "provider": "deterministic",
+                "ai_generated": False,
+            }
+
+    class Stats:
+        def record(self, **kwargs):
+            pass
+
+    async def fake_voice(self, prompt, scenes, *, video_path, params):
+        return {
+            "muxed": False,
+            "narration_style": "per_scene",
+            "clips": [],
+            "narration_complete": False,
+        }
+
+    def fake_render(scenes, output_path, **kwargs):
+        return {"output_path": str(output_path), "frames": 240, "bytes": 300, "engine": "ffmpeg"}
+
+    def fake_scene_render(scene, output_path, **kwargs):
+        return {"output_path": str(output_path), "frames": 240, "bytes": 100, "engine": "ffmpeg"}
+
+    monkeypatch.setattr(engine_module, "get_scene_planner", lambda: Planner())
+    monkeypatch.setattr(engine_module, "get_subsystem_dir", lambda _name: tmp_path)
+    monkeypatch.setattr(
+        engine_module, "unique_filename",
+        lambda directory, prefix, extension: tmp_path / (prefix + "." + extension),
+    )
+    monkeypatch.setattr(engine_module, "render_multi_scene_video", fake_render)
+    monkeypatch.setattr(engine_module, "render_single_scene_clip", fake_scene_render)
+    monkeypatch.setattr(engine_module.TextToVideoEngine, "_add_voiceover", fake_voice)
+    monkeypatch.setattr(engine_module, "get_generation_statistics", lambda: Stats())
+
+    with pytest.raises(RuntimeError, match="requested but no audio asset"):
+        asyncio.run(engine_module.TextToVideoEngine().generate_async({
+            "prompt": "Vídeo de teste.",
+            "params": {
+                "duration": 6, "num_scenes": 1, "fps": 24,
+                "width": 640, "height": 360, "voiceover": True,
+                "vidgrid_compatible": True,
+            },
+        }))
