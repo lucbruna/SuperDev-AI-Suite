@@ -152,7 +152,6 @@ def stream_frames_to_video(
         cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )
     encoded = 0
-    published = False
     try:
         assert process.stdin is not None
         process.stdin.write(first.tobytes())
@@ -176,7 +175,6 @@ def stream_frames_to_video(
         if not temp_out.is_file() or temp_out.stat().st_size <= 0:
             raise RuntimeError("FFmpeg completed without producing a non-empty MP4")
         os.replace(temp_out, out)
-        published = True
     finally:
         # On failure close stdin, reap the child and remove only our temporary
         # output; an existing valid destination remains untouched.
