@@ -10,6 +10,7 @@ import logging
 import os
 import shutil
 import subprocess
+import threading
 import uuid
 from pathlib import Path
 from typing import Any
@@ -152,40 +153,65 @@ def stream_frames_to_video(
         cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )
     encoded = 0
-    try:
-        assert process.stdin is not None
-        process.stdin.write(first.tobytes())
-        encoded += 1
-        for frame in it:
-            arr = np.asarray(frame, dtype=np.uint8)
-            if arr.shape[:2] != (height, width):
-                raise ValueError(
-                    f"All frames must share the same dimensions; got {(height, width)} and {arr.shape[:2]}"
-                )
-            process.stdin.write(arr.tobytes())
+    writer_errors: list[BaseException] = []
+    stdin = process.stdin
+    if stdin is None:
+        process.kill()
+        process.wait()
+        temp_out.unlink(missing_ok=True)
+        raise RuntimeError("FFmpeg stdin pipe could not be opened")
+
+    def _write_frames() -> None:
+        nonlocal encoded
+        try:
+            stdin.write(first.tobytes())
             encoded += 1
-        process.stdin.close()
-        process.stdin = None
+            for frame in it:
+                arr = np.asarray(frame, dtype=np.uint8)
+                if arr.shape[:2] != (height, width):
+                    raise ValueError(
+                        f"All frames must share the same dimensions; got {(height, width)} and {arr.shape[:2]}"
+                    )
+                stdin.write(arr.tobytes())
+                encoded += 1
+        except BaseException as exc:  # propagate iterator and pipe failures to caller
+            writer_errors.append(exc)
+            if process.poll() is None:
+                process.terminate()
+        finally:
+            try:
+                stdin.close()
+            except OSError:
+                pass
+
+    writer = threading.Thread(target=_write_frames, name="ffmpeg-frame-writer", daemon=True)
+    try:
+        writer.start()
         try:
             process.wait(timeout=encode_timeout)
         except subprocess.TimeoutExpired as exc:
+            if process.poll() is None:
+                process.kill()
+            process.wait()
+            writer.join(timeout=1)
             raise TimeoutError(f"FFmpeg encode timed out after {encode_timeout} seconds") from exc
+        writer.join(timeout=1)
+        if writer.is_alive():
+            raise TimeoutError("Frame streaming did not finish before FFmpeg exited")
+        if writer_errors:
+            raise writer_errors[0]
         if process.returncode != 0:
             raise RuntimeError(f"FFmpeg encode failed with exit code {process.returncode}")
         if not temp_out.is_file() or temp_out.stat().st_size <= 0:
             raise RuntimeError("FFmpeg completed without producing a non-empty MP4")
         os.replace(temp_out, out)
     finally:
-        # On failure close stdin, reap the child and remove only our temporary
-        # output; an existing valid destination remains untouched.
-        if process.stdin is not None:
-            try:
-                process.stdin.close()
-            except OSError:
-                pass
+        # On failure close the child process, reap it and remove only our
+        # temporary output; an existing valid destination remains untouched.
         if process.poll() is None:
             process.kill()
             process.wait()
+        writer.join(timeout=1)
         temp_out.unlink(missing_ok=True)
 
     return {
