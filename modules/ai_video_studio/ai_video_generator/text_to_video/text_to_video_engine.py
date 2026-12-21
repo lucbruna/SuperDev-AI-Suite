@@ -686,6 +686,15 @@ class TextToVideoEngine:
                         narration_clip = narration_by_index.get(scene_clip["scene_index"])
                         audio_path = narration_clip.get("audio_path") if narration_clip else None
                         if not audio_path:
+                            # A scene with requested speech must never be reported
+                            # as successfully rendered without its narration track.
+                            if str(scene_clip.get("narration_text") or "").strip():
+                                scene_clip["audio_status"] = "narration_missing"
+                                raise RuntimeError(
+                                    "VidGrid scene {} narration was requested but no audio asset was produced".format(
+                                        scene_clip["scene_index"] + 1
+                                    )
+                                )
                             scene_clip["audio_status"] = "no_scene_narration"
                             continue
                         voiced_path = unique_filename(
