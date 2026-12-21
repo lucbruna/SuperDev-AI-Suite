@@ -51,7 +51,7 @@ def test_mux_reports_process_start_error_without_raising(tmp_path, monkeypatch):
     monkeypatch.setattr(subprocess, "run", fail_start)
     result = audio.mux_audio_into_video(video_file, audio_file, tmp_path / "out.mp4")
     assert result["muxed"] is False
-    assert result["reason"] == "audio mux process could not start"
+    assert result["reason"] == "audio mux process could not start or publish output"
 
 
 def test_mux_rejects_success_without_output_file(tmp_path, monkeypatch):
