@@ -75,8 +75,13 @@ from truncating the final frames of the rendered video.
         return {"output_path": str(video), "muxed": False, "reason": "audio input missing or empty"}
     if shutil.which("ffmpeg") is None:
         return {"output_path": str(video), "muxed": False, "reason": "ffmpeg unavailable"}
+    import os
+    import uuid
+
     out = Path(output_path)
     out.parent.mkdir(parents=True, exist_ok=True)
+    # Encode beside the destination, then atomically publish only a validated file.
+    temp_out = out.with_name(f".{out.stem}.{uuid.uuid4().hex}.partial{out.suffix}")
     cmd = [
         "ffmpeg", "-y",
         "-i", str(video_path),
@@ -85,23 +90,27 @@ from truncating the final frames of the rendered video.
         "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
         "-af", "apad",
         "-shortest",
-        str(out),
+        str(temp_out),
     ]
     try:
         result = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+        if result.returncode != 0:
+            reason = (result.stderr or "FFmpeg audio mux failed")[-200:]
+            logger.warning("Audio muxing failed: %s", reason[-300:])
+            return {"output_path": str(video), "muxed": False, "reason": reason}
+        if not temp_out.is_file() or temp_out.stat().st_size <= 0:
+            logger.warning("Audio mux command succeeded without producing a non-empty output file")
+            return {"output_path": str(video), "muxed": False, "reason": "mux output missing or empty"}
+        os.replace(temp_out, out)
+        return {"output_path": str(out), "muxed": True, "bytes": out.stat().st_size}
     except subprocess.TimeoutExpired:
         logger.warning("Audio muxing timed out after 300 seconds")
         return {"output_path": str(video), "muxed": False, "reason": "audio muxing timed out"}
     except OSError as exc:
-        logger.warning("Audio muxing could not start: %s", exc)
-        return {"output_path": str(video), "muxed": False, "reason": "audio mux process could not start"}
-    if result.returncode != 0:
-        logger.warning("Audio muxing failed: %s", result.stderr[-300:])
-        return {"output_path": str(video_path), "muxed": False, "reason": result.stderr[-200:]}
-    if not out.is_file() or out.stat().st_size <= 0:
-        logger.warning("Audio mux command succeeded without producing a non-empty output file")
-        return {"output_path": str(video), "muxed": False, "reason": "mux output missing or empty"}
-    return {"output_path": str(out), "muxed": True, "bytes": out.stat().st_size}
+        logger.warning("Audio muxing could not start or publish output: %s", exc)
+        return {"output_path": str(video), "muxed": False, "reason": "audio mux process could not start or publish output"}
+    finally:
+        temp_out.unlink(missing_ok=True)
 
 
 def extract_audio_track(video_path: str | Path, output_path: str | Path) -> dict[str, Any]:
