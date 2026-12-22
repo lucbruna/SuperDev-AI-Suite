@@ -561,8 +561,8 @@ def mix_tracks(
 ) -> np.ndarray:
     """Mix ``{samples, offset, gain}`` tracks into a mono buffer.
 
-    Pan is intentionally not accepted here: stereo placement belongs to
-    ``to_stereo``/``stereo_pan`` after mono track processing.
+    Pan metadata is ignored by this mono mixer; use ``to_stereo``/``stereo_pan``
+    when stereo placement is required.
     """
     if sample_rate <= 0:
         raise ValueError("sample_rate must be positive")
