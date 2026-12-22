@@ -333,11 +333,11 @@ def test_generate_async_uses_configurable_twenty_second_scene_clips(monkeypatch,
 
     def fake_render(scenes, output_path, **kwargs):
         captured["scenes"] = scenes
-        return {"output_path": str(output_path), "frames": 480, "bytes": 100, "engine": "ffmpeg"}
+        return {"output_path": str(output_path), "frames": 960, "bytes": 100, "engine": "ffmpeg"}
 
     def fake_scene_render(scene, output_path, **kwargs):
         captured.setdefault("clip_renders", []).append({"scene": scene, "kwargs": kwargs})
-        return {"output_path": str(output_path), "frames": 240, "bytes": 50, "engine": "ffmpeg"}
+        return {"output_path": str(output_path), "frames": 480, "bytes": 50, "engine": "ffmpeg"}
 
     from modules.ai_video_studio.ai_image_generator.providers import local_diffusion
     monkeypatch.setattr(engine_module, "get_scene_planner", lambda: Planner())
