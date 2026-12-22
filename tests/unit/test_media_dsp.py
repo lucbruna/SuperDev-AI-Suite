@@ -284,3 +284,26 @@ def test_mix_tracks_scales_only_when_sum_exceeds_full_scale() -> None:
     )
     assert np.isclose(dsp.peak(mixed), 1.0)
     assert np.allclose(mixed, 1.0)
+
+
+def test_mix_tracks_respects_explicit_zero_duration_for_empty_mix() -> None:
+    mixed = dsp.mix_tracks([], total_duration=0.0, sample_rate=100)
+    assert mixed.dtype == np.float32
+    assert len(mixed) == 0
+
+
+def test_mix_tracks_rejects_negative_duration() -> None:
+    with pytest.raises(ValueError, match="total_duration must be non-negative"):
+        dsp.mix_tracks([], total_duration=-0.1, sample_rate=100)
+
+
+def test_mix_tracks_rounds_fractional_offsets_to_nearest_sample() -> None:
+    samples = np.ones(100, dtype=np.float32)
+    mixed = dsp.mix_tracks(
+        [{"samples": samples, "offset": -0.009}],
+        total_duration=1.0,
+        sample_rate=100,
+    )
+    assert len(mixed) == 100
+    assert np.count_nonzero(mixed[:99]) == 99
+    assert mixed[99] == 0.0
