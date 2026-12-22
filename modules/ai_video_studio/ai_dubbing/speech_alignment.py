@@ -5,8 +5,8 @@ its allocated slot so the final dub fits the video exactly.
 """
 from __future__ import annotations
 
+import math
 from typing import Any
-
 
 from modules.ai_video_studio.media import dsp
 
@@ -15,23 +15,42 @@ MIN_STRETCH = 0.5
 
 
 def place_clips(lines: list[dict[str, Any]], *, sample_rate: int = dsp.SAMPLE_RATE) -> list[dict[str, Any]]:
-    """``lines`` entries: ``{text, start, end, audio_path}``.
+    """Place speech clips on the timeline without allowing slot overruns.
 
-    Returns track entries ``{samples, offset, gain}`` ready for mixing.
+    Clips that require a stretch ratio outside the supported range fail
+    explicitly rather than being silently clamped and overlapping adjacent
+    dialogue. Phase-vocoder rounding is corrected to the exact slot length.
     """
+    if sample_rate <= 0:
+        raise ValueError("sample_rate must be positive")
+
     tracks: list[dict[str, Any]] = []
     for line in lines:
-        audio, sr = dsp.read_audio(line["audio_path"], target_sr=sample_rate)
-        slot = max(0.4, line["end"] - line["start"])
+        start = float(line["start"])
+        end = float(line["end"])
+        if not math.isfinite(start) or not math.isfinite(end) or end <= start:
+            raise ValueError("speech clip start/end must define a finite positive slot")
+
+        audio, _ = dsp.read_audio(line["audio_path"], target_sr=sample_rate)
+        if len(audio) == 0:
+            raise ValueError("speech clip audio is empty")
+
+        slot = end - start
+        target_samples = max(1, int(round(slot * sample_rate)))
         current = len(audio) / sample_rate
-        if current > 0:
-            rate = current / slot
-            rate = max(MIN_STRETCH, min(MAX_STRETCH, rate))
-            audio = dsp.time_stretch(audio, rate)
+        rate = current / slot
+        if not MIN_STRETCH <= rate <= MAX_STRETCH:
+            raise ValueError(
+                f"speech clip requires stretch ratio {rate:.3f}; "
+                f"supported range is {MIN_STRETCH:.1f}–{MAX_STRETCH:.1f}"
+            )
+
+        stretched = dsp.time_stretch(audio, rate)
+        audio = dsp.resample(stretched, target_samples)
         audio = dsp.normalize_peak(audio, 0.9)
         tracks.append({
             "samples": audio,
-            "offset": line["start"],
+            "offset": start,
             "gain": line.get("gain", 1.0),
             "line": line.get("text", ""),
         })
