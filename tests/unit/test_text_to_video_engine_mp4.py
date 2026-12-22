@@ -297,13 +297,13 @@ def test_generate_async_rejects_objects_from_another_studio(monkeypatch) -> None
         }))
 
 
-def test_generate_async_uses_real_scene_images_and_vidgrid_ten_second_clips(monkeypatch, tmp_path) -> None:
+def test_generate_async_uses_configurable_twenty_second_scene_clips(monkeypatch, tmp_path) -> None:
     captured: dict = {}
 
     class Planner:
         def plan(self, prompt, *, num_scenes, duration, timeout):
             assert num_scenes == 2
-            assert duration == 20.0
+            assert duration == 40.0
             return {
                 "scenes": [
                     {"duration": 1.0, "description": "Floresta", "visual_prompt": "A detailed forest at dawn"},
@@ -361,21 +361,22 @@ def test_generate_async_uses_real_scene_images_and_vidgrid_ten_second_clips(monk
             "studio_id": "historical_documentary",
             "scene_image_mode": "ai",
             "vidgrid_compatible": True,
+            "scene_duration_seconds": 20,
         },
     }, scene_callback=scene_events.append))
 
     assert len(captured["prompts"]) == 2
     assert captured["image_timeouts"] == [180.0, 180.0]
     assert "cinematic historical illustration" in captured["prompts"][0]
-    assert [scene["duration"] for scene in captured["scenes"]] == [10.0, 10.0]
+    assert [scene["duration"] for scene in captured["scenes"]] == [20.0, 20.0]
     assert all(scene["background_image_path"].endswith(".png") for scene in captured["scenes"])
     assert result["vidgrid_compatible"] is True
-    assert result["clip_duration_seconds"] == 10.0
+    assert result["clip_duration_seconds"] == 20.0
     assert result["scene_image_mode"] == "ai_generated"
     assert len(result["scene_assets"]) == 2
     assert len(result["scene_clips"]) == 2
-    assert all(clip["duration"] == 10.0 for clip in result["scene_clips"])
-    assert all(item["kwargs"]["duration"] == 10.0 for item in captured["clip_renders"])
+    assert all(clip["duration"] == 20.0 for clip in result["scene_clips"])
+    assert all(item["kwargs"]["duration"] == 20.0 for item in captured["clip_renders"])
     assert [event["scene_index"] for event in scene_events if event["stage"] == "storyboard"] == [0, 1]
     assert len([event for event in scene_events if event["stage"] == "image_ready"]) == 2
     assert len([event for event in scene_events if event["stage"] == "clip_ready"]) == 2
