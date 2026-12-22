@@ -37,3 +37,19 @@ def test_srt_service_respects_explicit_scene_start_offsets(tmp_path):
     srt = output.read_text(encoding="utf-8")
     assert "00:00:01,500 --> 00:00:02,500" in srt
     assert result["duration"] == pytest.approx(2.5)
+
+
+def test_srt_service_numbers_cues_sequentially_across_scenes(tmp_path):
+    output = tmp_path / "numbering.srt"
+    SubtitleStudioService().generate_srt(
+        [
+            {"text": "Primeira cena com uma fala mais longa que precisa ser dividida.", "duration": 3.0},
+            {"text": "Segunda cena com outra fala mais longa que também será dividida.", "duration": 3.0},
+        ],
+        output_path=str(output),
+        max_chars=24,
+    )
+    blocks = [block for block in output.read_text(encoding="utf-8").strip().split("\n\n") if block]
+    identifiers = [int(block.splitlines()[0]) for block in blocks]
+    assert len(identifiers) >= 4
+    assert identifiers == list(range(1, len(identifiers) + 1))
