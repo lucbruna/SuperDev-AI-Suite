@@ -307,3 +307,9 @@ def test_mix_tracks_rounds_fractional_offsets_to_nearest_sample() -> None:
     assert len(mixed) == 100
     assert np.count_nonzero(mixed[:99]) == 99
     assert mixed[99] == 0.0
+
+@pytest.mark.parametrize("sample_rate", [0, -1])
+def test_mix_tracks_rejects_non_positive_sample_rate(sample_rate: int) -> None:
+    with pytest.raises(ValueError, match="sample_rate must be positive"):
+        dsp.mix_tracks([], sample_rate=sample_rate)
+
