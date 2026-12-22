@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+from pathlib import Path
 
 from modules.ai_video_studio.media import audio
 
@@ -74,7 +75,8 @@ def test_mux_reports_nonempty_output(tmp_path, monkeypatch):
     audio_file.write_bytes(b"audio")
     monkeypatch.setattr(shutil, "which", lambda _name: "ffmpeg")
     def fake_run(*args, **kwargs):
-        output_file.write_bytes(b"muxed-video")
+        # The muxer writes to a same-directory temporary file before atomic publish.
+        Path(args[0][-1]).write_bytes(b"muxed-video")
         return subprocess.CompletedProcess(args[0], 0, "", "")
     monkeypatch.setattr(subprocess, "run", fake_run)
     result = audio.mux_audio_into_video(video_file, audio_file, output_file)
