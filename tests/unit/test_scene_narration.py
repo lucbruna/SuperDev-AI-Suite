@@ -566,7 +566,7 @@ async def test_scene_narration_reuses_valid_checkpoint_audio_without_calling_tts
         output_dir=str(tmp_path),
         checkpoint_clips=[{
             "index": 0, "text": "Saved spoken line", "audio_path": str(saved_audio),
-            "tts_engine": "existing-engine", "audio_duration": 1.0,
+            "tts_engine": "existing-engine", "audio_duration": 0.5,
         }],
         clip_callback=callbacks.append,
     )
@@ -680,11 +680,12 @@ async def test_scene_narration_does_not_mux_partial_audio_and_checkpoints_failur
     assert callbacks[0]["error"] == "local pt-BR voice unavailable"
 
 @pytest.mark.asyncio(loop_scope="function")
-async def test_scene_narration_rejects_audio_that_cannot_fit_scene_slot(monkeypatch, tmp_path):
+async def test_scene_narration_keeps_short_speech_at_natural_duration(monkeypatch, tmp_path):
     voice_root = tmp_path / "voice"
     voice_root.mkdir()
     audio_path = voice_root / "short.wav"
     dsp.write_audio(str(audio_path), dsp.sine(440.0, 0.4) * 0.25)
+    exported = {}
 
     class ShortVoice:
         async def synthesize_async(self, text, **kwargs):
@@ -699,27 +700,29 @@ async def test_scene_narration_rejects_audio_that_cannot_fit_scene_slot(monkeypa
         lambda name: voice_root if name == "voice" else tmp_path,
     )
 
-    def unexpected_export(*args, **kwargs):
-        raise AssertionError("audio that cannot fit must not be exported")
+    def capture_export(tracks, output_path, *, total_duration):
+        exported["tracks"] = tracks
+        exported["total_duration"] = total_duration
+        return {"duration": total_duration, "track_count": len(tracks)}
 
     monkeypatch.setattr(
         "modules.ai_video_studio.ai_dubbing.export_dubbing.export_audio_track",
-        unexpected_export,
+        capture_export,
     )
     monkeypatch.setattr(
         "modules.ai_video_studio.media.audio.mux_audio_into_video",
-        unexpected_export,
+        lambda video, audio, output: {"muxed": True, "output_path": output, "bytes": 123},
     )
 
     result = await scene_narration.synthesize_scene_narration_async(
-        [{"index": 7, "voiceover_text": "A line that is too long", "duration": 1.0}],
+        [{"index": 7, "voiceover_text": "A short spoken line", "duration": 1.0}],
         video_path=str(tmp_path / "source.mp4"),
         params={"fps": 1},
         output_dir=str(tmp_path),
     )
 
-    assert result["muxed"] is False
-    assert result["narration_complete"] is False
-    assert result["failed_scene_indices"] == [7]
-    assert "scene 7" in result["reason"]
+    assert result["muxed"] is True
+    assert result["narration_complete"] is True
+    assert result["failed_scene_indices"] == []
+    assert len(exported["tracks"][0]["samples"]) == round(0.4 * dsp.SAMPLE_RATE)
 
