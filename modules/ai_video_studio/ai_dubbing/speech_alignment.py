@@ -40,8 +40,10 @@ def place_clips(lines: list[dict[str, Any]], *, sample_rate: int = dsp.SAMPLE_RA
         current = len(audio) / sample_rate
         rate = current / slot
         if not MIN_STRETCH <= rate <= MAX_STRETCH:
+            scene = line.get("scene_index")
+            label = f"scene {scene} " if scene is not None else ""
             raise ValueError(
-                f"speech clip requires stretch ratio {rate:.3f}; "
+                f"{label}speech clip requires stretch ratio {rate:.3f}; "
                 f"supported range is {MIN_STRETCH:.1f}–{MAX_STRETCH:.1f}"
             )
 
