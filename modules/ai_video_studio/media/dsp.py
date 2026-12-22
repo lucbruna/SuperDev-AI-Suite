@@ -559,7 +559,13 @@ def mix_tracks(
     total_duration: float | None = None,
     sample_rate: int = SAMPLE_RATE,
 ) -> np.ndarray:
-    """Mix a list of ``{samples, offset, gain, pan}`` dicts into one mono buffer."""
+    """Mix ``{samples, offset, gain}`` tracks into a mono buffer.
+
+    Pan is intentionally not accepted here: stereo placement belongs to
+    ``to_stereo``/``stereo_pan`` after mono track processing.
+    """
+    if sample_rate <= 0:
+        raise ValueError("sample_rate must be positive")
     if total_duration is not None and total_duration < 0:
         raise ValueError("total_duration must be non-negative")
     initial_duration = 1.0 if total_duration is None else total_duration
