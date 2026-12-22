@@ -186,8 +186,14 @@ class TextToVideoEngine:
         num_scenes = min(60, max(1, int(params.get("num_scenes", 3))))
         duration = max(1.0, float(params.get("duration", 6.0)))
         vidgrid_compatible = bool(params.get("vidgrid_compatible", False))
+        scene_duration = float(params.get("scene_duration_seconds", 10.0))
+        if scene_duration not in {5.0, 10.0, 15.0, 20.0, 30.0}:
+            raise ValidationError(
+                "scene_duration_seconds must be one of 5, 10, 15, 20 or 30",
+                field="scene_duration_seconds",
+            )
         if vidgrid_compatible:
-            duration = num_scenes * 10.0
+            duration = num_scenes * scene_duration
         fps = max(1, int(params.get("fps", 24)))
         width = int(params.get("width", 1280))
         height = int(params.get("height", 720))
@@ -273,7 +279,7 @@ class TextToVideoEngine:
             )
         if vidgrid_compatible:
             for scene in scenes:
-                scene["duration"] = 10.0
+                scene["duration"] = scene_duration
 
         # Direct the storyboard before image generation so scene-specific
         # visual prompt suggestions actually influence each generated image.
@@ -559,14 +565,14 @@ class TextToVideoEngine:
                     fps=fps,
                     width=width,
                     height=height,
-                    duration=10.0,
+                    duration=scene_duration,
                     voiceover_requested=bool(params.get("voiceover")),
                 )
                 if saved_is_compatible:
                     clip_record = {
                         **saved,
                         "scene_index": scene_index,
-                        "duration": 10.0,
+                        "duration": scene_duration,
                         "fps": fps,
                         "width": width,
                         "height": height,
@@ -600,7 +606,7 @@ class TextToVideoEngine:
                     scene_index, "completed", "clip_ready",
                     clip_path=clip_result["output_path"],
                     clip_bytes=clip_result.get("bytes"),
-                    clip_duration=10.0,
+                    clip_duration=scene_duration,
                     clip_fps=fps,
                     clip_width=width,
                     clip_height=height,
@@ -626,7 +632,7 @@ class TextToVideoEngine:
             "scene_image_mode": image_mode,
             "scene_assets": scene_assets,
             "vidgrid_compatible": vidgrid_compatible,
-            "clip_duration_seconds": 10.0 if vidgrid_compatible else None,
+            "clip_duration_seconds": scene_duration if vidgrid_compatible else None,
             "scene_clips": scene_clips,
             "ai_planner": plan["provider"] or "deterministic",
             "ai_generated": plan["ai_generated"],
@@ -720,7 +726,7 @@ class TextToVideoEngine:
                             "wav",
                         )
                         await asyncio.to_thread(
-                            _write_aligned_vidgrid_narration, audio_path, str(aligned_audio_path), 10.0,
+                            _write_aligned_vidgrid_narration, audio_path, str(aligned_audio_path), scene_duration,
                         )
                         narration_clip["aligned_audio_path"] = str(aligned_audio_path)
                         voiced_path = unique_filename(
