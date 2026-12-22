@@ -563,14 +563,16 @@ def mix_tracks(
     if not tracks:
         return np.zeros(int((total_duration or 1.0) * sample_rate), dtype=np.float32)
     length = int((total_duration or 1.0) * sample_rate)
-    for tr in tracks:
-        end = int((tr.get("offset", 0.0) + len(tr["samples"]) / sample_rate) * sample_rate) + 1
-        length = max(length, end)
-    out = np.zeros(length, dtype=np.float64)
+    placements: list[tuple[np.ndarray, int, float]] = []
     for tr in tracks:
         samples = np.asarray(tr["samples"], dtype=np.float64)
         offset = int(tr.get("offset", 0.0) * sample_rate)
         gain = float(tr.get("gain", 1.0))
+        end = offset + len(samples)
+        length = max(length, end)
+        placements.append((samples, offset, gain))
+    out = np.zeros(length, dtype=np.float64)
+    for samples, offset, gain in placements:
         end = min(length, offset + len(samples))
         if end > offset:
             out[offset:end] += samples[: end - offset] * gain
