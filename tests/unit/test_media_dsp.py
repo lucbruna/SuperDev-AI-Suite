@@ -242,3 +242,17 @@ def test_read_missing_wav_raises(tmp_path) -> None:
 
     with _pytest.raises(FileNotFoundError):
         dsp.read_audio(str(tmp_path / "nope.wav"))
+
+
+def test_mix_tracks_does_not_add_trailing_sample() -> None:
+    samples = np.ones(100, dtype=np.float32)
+    mixed = dsp.mix_tracks([{"samples": samples, "offset": 0.0}], sample_rate=100)
+    assert len(mixed) == 100
+
+
+def test_mix_tracks_uses_exact_offset_and_sample_count() -> None:
+    samples = np.ones(100, dtype=np.float32)
+    mixed = dsp.mix_tracks([{"samples": samples, "offset": 0.25}], sample_rate=100)
+    assert len(mixed) == 125
+    assert np.count_nonzero(mixed[:25]) == 0
+    assert np.count_nonzero(mixed[25:]) == 100
