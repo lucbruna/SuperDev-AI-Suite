@@ -268,3 +268,19 @@ def test_mix_tracks_trims_audio_before_timeline_for_negative_offset() -> None:
     assert len(mixed) == 100
     assert np.count_nonzero(mixed[:75]) == 75
     assert np.count_nonzero(mixed[75:]) == 0
+
+
+def test_mix_tracks_preserves_level_when_mix_is_below_full_scale() -> None:
+    samples = np.full(100, 0.2, dtype=np.float32)
+    mixed = dsp.mix_tracks([{"samples": samples, "gain": 1.0}], sample_rate=100)
+    assert np.allclose(mixed, samples)
+
+
+def test_mix_tracks_scales_only_when_sum_exceeds_full_scale() -> None:
+    samples = np.full(100, 0.8, dtype=np.float32)
+    mixed = dsp.mix_tracks(
+        [{"samples": samples}, {"samples": samples}],
+        sample_rate=100,
+    )
+    assert np.isclose(dsp.peak(mixed), 1.0)
+    assert np.allclose(mixed, 1.0)
