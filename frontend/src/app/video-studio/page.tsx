@@ -355,6 +355,10 @@ export default function VideoStudioPage() {
       setGenerationError("Descreva a ideia do vídeo antes de iniciar a geração.");
       return;
     }
+    if (vidgridCompatible && effectiveDuration > MAX_DURATION_SECONDS) {
+      setGenerationError(`A duração total das cenas não pode ultrapassar ${MAX_DURATION_SECONDS} segundos.`);
+      return;
+    }
     setGenerating(true);
     setPreflightReport(null);
     try {
@@ -657,7 +661,7 @@ export default function VideoStudioPage() {
             <p className="mt-2 text-xs text-surface-400">
               Atual: <span className="font-semibold text-surface-600 dark:text-surface-300">{fmtDuration(effectiveDuration)}</span> · {vidgridCompatible ? "10s por cena" : "limite de 10 minutos"}
             </p>
-            {vidgridCompatible && <p className="mt-1 text-xs text-surface-400">Os presets ficam visíveis como referência, mas a duração é calculada automaticamente em blocos de 10 segundos.</p>}
+            {vidgridCompatible && <p className="mt-1 text-xs text-surface-400">Os presets ficam visíveis como referência, mas a duração total usa {sceneDuration} segundos por cena.</p>}
             {activeFormat && recommendedDuration != null && (
               <p className="mt-1 text-xs font-medium text-primary-600 dark:text-primary-400">
                 ✨ {activeFormat.label} sugere {fmtDuration(recommendedDuration)} — preset de duração destacado acima
