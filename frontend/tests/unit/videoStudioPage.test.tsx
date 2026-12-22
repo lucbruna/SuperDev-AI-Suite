@@ -158,8 +158,8 @@ describe("VideoStudioPage", () => {
     render(<VideoStudioPage />);
     await screen.findByText("Gerar vídeo com narração");
     fireEvent.change(screen.getByLabelText("Duração por cena"), { target: { value: "20" } });
-    expect(screen.getByText(/40 segundos no total/)).toBeInTheDocument();
-    fireEvent.change(screen.getByPlaceholderText(/Descreva a ideia/), { target: { value: "Uma sequência cinematográfica em duas cenas longas." } });
+    expect(screen.getByText(/60 segundos no total/)).toBeInTheDocument();
+    fireEvent.change(screen.getByPlaceholderText(/Descreva a ideia/), { target: { value: "Uma sequência cinematográfica em três cenas longas." } });
     fireEvent.click(screen.getByRole("button", { name: /Gerar vídeo/ }));
     await waitFor(() => expect(mockedApi.generateVideo).toHaveBeenCalledWith(expect.objectContaining({
       scene_duration_seconds: 20,
