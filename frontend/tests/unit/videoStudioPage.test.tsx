@@ -151,6 +151,24 @@ describe("VideoStudioPage", () => {
     expect(mockedApi.preflightVideo.mock.invocationCallOrder[0]).toBeLessThan(mockedApi.generateVideo.mock.invocationCallOrder[0]);
   });
 
+  it("lets the user choose a 20-second scene duration and sends it to preflight and generation", async () => {
+    mockedApi.generateVideo.mockResolvedValue({
+      job_id: "job_twenty_second_scenes", project_id: "u1", status: "queued", progress: 0,
+    });
+    render(<VideoStudioPage />);
+    await screen.findByText("Gerar vídeo com narração");
+    fireEvent.change(screen.getByLabelText("Duração por cena"), { target: { value: "20" } });
+    expect(screen.getByText(/40 segundos no total/)).toBeInTheDocument();
+    fireEvent.change(screen.getByPlaceholderText(/Descreva a ideia/), { target: { value: "Uma sequência cinematográfica em duas cenas longas." } });
+    fireEvent.click(screen.getByRole("button", { name: /Gerar vídeo/ }));
+    await waitFor(() => expect(mockedApi.generateVideo).toHaveBeenCalledWith(expect.objectContaining({
+      scene_duration_seconds: 20,
+      duration_seconds: 60,
+      vidgrid_compatible: true,
+    })));
+    expect(mockedApi.preflightVideo).toHaveBeenCalledWith(expect.objectContaining({ scene_duration_seconds: 20 }));
+  });
+
   it("resumes polling jobs that were already active when the page loads", async () => {
     vi.useFakeTimers();
     mockedApi.listJobs.mockResolvedValue([{
