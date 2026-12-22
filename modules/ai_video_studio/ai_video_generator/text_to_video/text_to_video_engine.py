@@ -42,8 +42,28 @@ def _write_aligned_vidgrid_narration(audio_path: str, output_path: str, duration
     if len(audio) == 0:
         raise ValueError("VidGrid narration audio is empty")
     target_samples = max(1, int(round(duration * actual_rate)))
-    stretched = dsp.time_stretch(audio, len(audio) / target_samples)
-    aligned = dsp.resample(stretched, target_samples)
+    if len(audio) <= target_samples:
+        # Short narration should keep its natural speaking rate. Fill the
+        # remainder with silence instead of stretching speech to occupy the
+        # entire scene, which would sound unnaturally slow.
+        import numpy as np
+
+        aligned = np.pad(audio, (0, target_samples - len(audio)))
+    else:
+        # Only compress speech when it actually exceeds the scene slot. Never
+        # use sample-rate conversion as a duration fallback because that
+        # changes pitch and speaking speed.
+        stretched = dsp.time_stretch(audio, len(audio) / target_samples)
+        if len(stretched) >= len(audio):
+            raise ValueError(
+                "narration is too short for pitch-preserving time stretch; "
+                "refusing pitch-changing resample fallback"
+            )
+        aligned = stretched[:target_samples]
+        if len(aligned) < target_samples:
+            import numpy as np
+
+            aligned = np.pad(aligned, (0, target_samples - len(aligned)))
     dsp.write_audio(output_path, aligned, sample_rate=actual_rate)
     return output_path
 
