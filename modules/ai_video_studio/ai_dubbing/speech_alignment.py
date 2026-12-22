@@ -11,15 +11,15 @@ from typing import Any
 from modules.ai_video_studio.media import dsp
 
 MAX_STRETCH = 1.6
-MIN_STRETCH = 0.5
 
 
 def place_clips(lines: list[dict[str, Any]], *, sample_rate: int = dsp.SAMPLE_RATE) -> list[dict[str, Any]]:
     """Place speech clips on the timeline without allowing slot overruns.
 
-    Clips that require a stretch ratio outside the supported range fail
-    explicitly rather than being silently clamped and overlapping adjacent
-    dialogue. Phase-vocoder rounding is corrected to the exact slot length.
+    Short clips keep their natural duration and leave silence in the rest of
+    the slot. Only clips longer than their slot are sped up; clips requiring
+    an unsupported speed-up fail explicitly. Phase-vocoder rounding is
+    corrected to the exact slot length.
     """
     if sample_rate <= 0:
         raise ValueError("sample_rate must be positive")
@@ -39,16 +39,17 @@ def place_clips(lines: list[dict[str, Any]], *, sample_rate: int = dsp.SAMPLE_RA
         target_samples = max(1, int(round(slot * sample_rate)))
         current = len(audio) / sample_rate
         rate = current / slot
-        if not MIN_STRETCH <= rate <= MAX_STRETCH:
+        if rate > MAX_STRETCH:
             scene = line.get("scene_index")
             label = f"scene {scene} " if scene is not None else ""
             raise ValueError(
-                f"{label}speech clip requires stretch ratio {rate:.3f}; "
-                f"supported range is {MIN_STRETCH:.1f}–{MAX_STRETCH:.1f}"
+                f"{label}speech clip requires speed-up ratio {rate:.3f}; "
+                f"maximum supported ratio is {MAX_STRETCH:.1f}"
             )
 
-        stretched = dsp.time_stretch(audio, rate)
-        audio = dsp.resample(stretched, target_samples)
+        if rate > 1.0:
+            stretched = dsp.time_stretch(audio, rate)
+            audio = dsp.resample(stretched, target_samples)
         audio = dsp.normalize_peak(audio, 0.9)
         tracks.append({
             "samples": audio,
