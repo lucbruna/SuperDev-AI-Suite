@@ -49,6 +49,13 @@ def place_clips(lines: list[dict[str, Any]], *, sample_rate: int = dsp.SAMPLE_RA
 
         if rate > 1.0:
             stretched = dsp.time_stretch(audio, rate)
+            if len(stretched) >= len(audio):
+                scene = line.get("scene_index")
+                label = f"scene {scene} " if scene is not None else ""
+                raise ValueError(
+                    f"{label}speech clip is too short for pitch-preserving time stretch; "
+                    "refusing pitch-changing resample fallback"
+                )
             audio = dsp.resample(stretched, target_samples)
         audio = dsp.normalize_peak(audio, 0.9)
         tracks.append({
