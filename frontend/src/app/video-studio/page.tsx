@@ -87,8 +87,9 @@ export default function VideoStudioPage() {
   const [mode, setMode] = useState<"per_scene" | "single">("per_scene");
   const [numScenes, setNumScenes] = useState(3);
   const [vidgridCompatible, setVidgridCompatible] = useState(true);
+  const [sceneDuration, setSceneDuration] = useState<5 | 10 | 15 | 20 | 30>(10);
   const [duration, setDuration] = useState(6);
-  const effectiveDuration = vidgridCompatible ? numScenes * 10 : duration;
+  const effectiveDuration = vidgridCompatible ? numScenes * sceneDuration : duration;
   const [resolution, setResolution] = useState<string>(RESOLUTION_PRESETS[0].value);
   const [frameRate, setFrameRate] = useState<number>(FPS_PRESETS[0]);
   // Active platform format preset ("custom" once the user tweaks any dimension).
@@ -371,6 +372,7 @@ export default function VideoStudioPage() {
         num_scenes: Math.min(60, Math.max(1, numScenes)),
         duration_seconds: Math.min(MAX_DURATION_SECONDS, Math.max(1, effectiveDuration)),
         vidgrid_compatible: vidgridCompatible,
+        scene_duration_seconds: sceneDuration,
         resolution,
         frame_rate: frameRate,
         llm_timeout: 60,
@@ -611,8 +613,11 @@ export default function VideoStudioPage() {
           <label className="flex items-start gap-3 rounded-xl border border-primary-200 bg-primary-50/50 p-3 dark:border-primary-900 dark:bg-primary-950/20">
             <input type="checkbox" checked={vidgridCompatible} onChange={(event) => { const enabled = event.target.checked; setVidgridCompatible(enabled); if (enabled) setMode("per_scene"); }} className="mt-0.5 h-4 w-4 accent-primary-600" />
             <span>
-              <span className="block text-sm font-semibold text-surface-900 dark:text-surface-100">Modo compatível com VidGrid — clipes de 10 segundos</span>
-              <span className="mt-1 block text-xs text-surface-500">Cada cena será gerada com exatamente 10 segundos. Com {numScenes} cenas, o vídeo terá {numScenes * 10} segundos no total.</span>
+              <span className="block text-sm font-semibold text-surface-900 dark:text-surface-100">Exportar cada cena como clipe MP4 individual</span>
+              <span className="mt-1 block text-xs text-surface-500">Escolha a duração de cada cena. Com {numScenes} cenas, o vídeo terá {numScenes * sceneDuration} segundos no total.</span>
+              <select aria-label="Duração por cena" value={sceneDuration} onChange={(event) => setSceneDuration(Number(event.target.value) as 5 | 10 | 15 | 20 | 30)} disabled={!vidgridCompatible} className="mt-2 w-full rounded-lg border border-surface-200 bg-white px-3 py-2 text-sm text-surface-900 dark:border-surface-700 dark:bg-surface-900 dark:text-surface-100">
+                {[5, 10, 15, 20, 30].map((seconds) => <option key={seconds} value={seconds}>{seconds} segundos por cena</option>)}
+              </select>
             </span>
           </label>
 
