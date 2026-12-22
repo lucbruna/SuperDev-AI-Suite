@@ -583,7 +583,13 @@ def mix_tracks(
             out[destination_start:destination_start + count] += (
                 samples[source_start:source_start + count] * gain
             )
-    return (out / (1.0 + np.max(np.abs(out)) + 1e-9)).astype(np.float32)
+    # Preserve the mix level when it is already in range. Only apply static
+    # peak protection when summing tracks would exceed the float audio range;
+    # downstream mastering can then perform the intended limiter/compression.
+    max_peak = float(np.max(np.abs(out))) if out.size else 0.0
+    if max_peak > 1.0:
+        out /= max_peak
+    return out.astype(np.float32)
 
 
 # ── File IO ──────────────────────────────────────────────────────
