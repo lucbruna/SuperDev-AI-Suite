@@ -387,6 +387,45 @@ def test_generate_async_uses_configurable_twenty_second_scene_clips(monkeypatch,
     assert all(event.get("scene_snapshot", {}).get("background_image_path") for event in render_events)
 
 
+def test_write_aligned_vidgrid_narration_pads_short_speech_without_stretch(monkeypatch, tmp_path):
+    import numpy as np
+    from modules.ai_video_studio.media import dsp
+
+    source = tmp_path / "short.wav"
+    target = tmp_path / "aligned.wav"
+    samples = np.sin(np.linspace(0, 20 * np.pi, 22050, dtype=np.float32)) * 0.25
+    dsp.write_audio(source, samples, sample_rate=22050)
+    original, _ = dsp.read_audio(source, target_sr=22050)
+
+    def unexpected_stretch(*_args, **_kwargs):
+        pytest.fail("short speech must be padded, not time-stretched")
+
+    monkeypatch.setattr(dsp, "time_stretch", unexpected_stretch)
+    result = engine_module._write_aligned_vidgrid_narration(
+        str(source), str(target), 2.0, sample_rate=22050,
+    )
+    aligned, actual_rate = dsp.read_audio(result, target_sr=22050)
+    assert actual_rate == 22050
+    assert len(aligned) == 44100
+    assert np.allclose(aligned[:len(original)], original, atol=1e-5)
+    assert np.max(np.abs(aligned[len(original):])) < 1e-5
+
+
+def test_write_aligned_vidgrid_narration_rejects_pitch_changing_fallback(monkeypatch, tmp_path):
+    import numpy as np
+    from modules.ai_video_studio.media import dsp
+
+    source = tmp_path / "long.wav"
+    target = tmp_path / "aligned.wav"
+    dsp.write_audio(source, np.ones(4410, dtype=np.float32) * 0.1, sample_rate=22050)
+    monkeypatch.setattr(dsp, "time_stretch", lambda audio, _rate: audio)
+
+    with pytest.raises(ValueError, match="too short for pitch-preserving time stretch"):
+        engine_module._write_aligned_vidgrid_narration(
+            str(source), str(target), 0.1, sample_rate=22050,
+        )
+
+
 def test_write_aligned_vidgrid_narration_uses_exact_scene_duration(tmp_path):
     import numpy as np
     from modules.ai_video_studio.media import dsp
