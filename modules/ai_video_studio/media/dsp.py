@@ -568,14 +568,21 @@ def mix_tracks(
         samples = np.asarray(tr["samples"], dtype=np.float64)
         offset = int(tr.get("offset", 0.0) * sample_rate)
         gain = float(tr.get("gain", 1.0))
-        end = offset + len(samples)
+        # Negative offsets represent audio that begins before the timeline.
+        # Trim that pre-roll instead of relying on NumPy's negative indexing.
+        source_start = min(len(samples), max(0, -offset))
+        destination_start = max(0, offset)
+        available = len(samples) - source_start
+        end = destination_start + available
         length = max(length, end)
-        placements.append((samples, offset, gain))
+        placements.append((samples, source_start, destination_start, gain))
     out = np.zeros(length, dtype=np.float64)
-    for samples, offset, gain in placements:
-        end = min(length, offset + len(samples))
-        if end > offset:
-            out[offset:end] += samples[: end - offset] * gain
+    for samples, source_start, destination_start, gain in placements:
+        count = min(len(samples) - source_start, length - destination_start)
+        if count > 0:
+            out[destination_start:destination_start + count] += (
+                samples[source_start:source_start + count] * gain
+            )
     return (out / (1.0 + np.max(np.abs(out)) + 1e-9)).astype(np.float32)
 
 
