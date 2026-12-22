@@ -256,3 +256,15 @@ def test_mix_tracks_uses_exact_offset_and_sample_count() -> None:
     assert len(mixed) == 125
     assert np.count_nonzero(mixed[:25]) == 0
     assert np.count_nonzero(mixed[25:]) == 100
+
+
+def test_mix_tracks_trims_audio_before_timeline_for_negative_offset() -> None:
+    samples = np.ones(100, dtype=np.float32)
+    mixed = dsp.mix_tracks(
+        [{"samples": samples, "offset": -0.25}],
+        total_duration=1.0,
+        sample_rate=100,
+    )
+    assert len(mixed) == 100
+    assert np.count_nonzero(mixed[:75]) == 75
+    assert np.count_nonzero(mixed[75:]) == 0
