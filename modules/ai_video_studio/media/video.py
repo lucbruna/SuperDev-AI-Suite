@@ -168,9 +168,10 @@ def stream_frames_to_video(
             encoded += 1
             for frame in it:
                 arr = np.asarray(frame, dtype=np.uint8)
-                if arr.shape[:2] != (height, width):
+                if arr.ndim != 3 or arr.shape != (height, width, 3):
                     raise ValueError(
-                        f"All frames must share the same dimensions; got {(height, width)} and {arr.shape[:2]}"
+                        "All frames must share RGB dimensions "
+                        f"(height, width, 3); expected {(height, width, 3)}, got {arr.shape}"
                     )
                 stdin.write(arr.tobytes())
                 encoded += 1
