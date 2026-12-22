@@ -778,20 +778,16 @@ class TextToVideoEngine:
         # so callers can review/edit them before any burn-in/export decision.
         if params.get("generate_subtitles") or params.get("subtitles"):
             try:
-                from modules.ai_video_studio.media.scene_narration import (
-                    compute_scene_offsets, scene_narration_text,
-                )
+                from modules.ai_video_studio.media.scene_narration import build_edited_subtitle_scenes
                 from modules.ai_video_studio.services.subtitle_studio import SubtitleStudioService
 
-                subtitle_offsets = compute_scene_offsets(scenes, fallback_duration=duration / len(scenes), fps=fps)
-                subtitle_scenes = [
-                    {
-                        "text": scene_narration_text(scene),
-                        "duration": max(1, int(float(scene.get("duration") or duration / len(scenes)) * fps)) / fps,
-                        "start_offset": subtitle_offsets[index],
-                    }
-                    for index, scene in enumerate(scenes)
-                ]
+                subtitle_scenes = build_edited_subtitle_scenes(
+                    scenes,
+                    None,
+                    fps=fps,
+                    per_scene_narration=False,
+                    fallback_duration=duration / len(scenes),
+                )
                 subtitle_path = unique_filename(
                     get_subsystem_dir("subtitles"), "text_to_video_subtitles", "srt"
                 )
@@ -814,19 +810,21 @@ class TextToVideoEngine:
             timeline_subtitles: list[dict[str, Any]] = []
             subtitle_metadata = result.get("subtitles") or {}
             if subtitle_metadata.get("file_path"):
-                from modules.ai_video_studio.media.scene_narration import compute_scene_offsets, scene_narration_text
+                from modules.ai_video_studio.media.scene_narration import build_edited_subtitle_scenes
                 from modules.ai_video_studio.services.subtitle_studio import cues_for_scene
 
-                subtitle_offsets = compute_scene_offsets(
-                    scenes, fallback_duration=scene_fallback_duration, fps=fps
+                subtitle_scenes = build_edited_subtitle_scenes(
+                    scenes,
+                    None,
+                    fps=fps,
+                    per_scene_narration=False,
+                    fallback_duration=scene_fallback_duration,
                 )
-                for scene_index, scene in enumerate(scenes):
-                    scene_duration = max(
-                        1, int(float(scene.get("duration") or scene_fallback_duration) * fps)
-                    ) / fps
+                for subtitle_scene in subtitle_scenes:
                     for cue in cues_for_scene(
-                        scene_narration_text(scene), scene_duration,
-                        start_offset=subtitle_offsets[scene_index],
+                        subtitle_scene["text"],
+                        subtitle_scene["duration"],
+                        start_offset=subtitle_scene["start_offset"],
                     ):
                         timeline_subtitles.append({
                             "index": cue.index,
