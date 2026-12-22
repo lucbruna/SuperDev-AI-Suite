@@ -65,7 +65,7 @@ class VideoGenerateRequest(BaseModel):
     duration_seconds: float = Field(default=6.0, ge=1.0, le=600.0, description="Video length in seconds (up to 10 minutes)")
     resolution: str = Field(default="1280x720")
     frame_rate: int = Field(default=24, ge=1, le=120)
-    num_scenes: int = Field(default=3, ge=1, le=60, description="Up to 60 scenes; VidGrid mode uses 10 seconds per scene")
+    num_scenes: int = Field(default=3, ge=1, le=60, description="Up to 60 scenes; standalone scene clips use the configured duration")
     voiceover: bool = Field(default=False, description="Add AI narration (edge-tts/gTTS/pyttsx3)")
     generate_subtitles: bool = Field(default=False, description="Generate a timed SRT sidecar from scene narration")
     voice_id: str = Field(default="default")
@@ -614,7 +614,7 @@ def _ordered_vidgrid_clip_paths(record: dict, scenes: list[dict]) -> list[str]:
             voiceover.get("output_path") or voiceover.get("muxed")
         ):
             # A single master track cannot be assumed to align with separately
-            # downloaded/reordered 10-second clips. Require per-scene TTS for
+            # downloaded/reordered scene clips. Require per-scene TTS for
             # a VidGrid package whose individual clips must carry their audio.
             invalid.append(scene_index)
             continue
@@ -699,7 +699,7 @@ def _scene_clip_recovery_plan(record: dict) -> dict:
             if clip.get("duration") is not None:
                 try:
                     if abs(float(clip.get("duration")) - _scene_clip_duration(record)) > 0.05:
-                        reasons.append("vidgrid_clip_duration_not_10_seconds")
+                        reasons.append("scene_clip_duration_mismatch")
                 except (TypeError, ValueError):
                     reasons.append("vidgrid_clip_duration_invalid")
             else:
