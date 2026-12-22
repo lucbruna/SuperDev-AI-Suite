@@ -543,7 +543,7 @@ class TextToVideoEngine:
         )
 
         # VidGrid imports clips individually, so export a separate strict MP4
-        # for every ten-second scene in addition to the assembled full video.
+        # for every scene at the selected duration in addition to the assembled full video.
         scene_clips: list[dict[str, Any]] = []
         if vidgrid_compatible:
             from pathlib import Path
@@ -595,7 +595,7 @@ class TextToVideoEngine:
                     render_single_scene_clip,
                     scene,
                     clip_path,
-                    duration=10.0,
+                    duration=scene_duration,
                     fps=fps,
                     width=width,
                     height=height,
@@ -614,7 +614,7 @@ class TextToVideoEngine:
                 )
                 scene_clips.append({
                     "scene_index": scene_index,
-                    "duration": 10.0,
+                    "duration": scene_duration,
                     "fps": fps,
                     "width": width,
                     "height": height,
@@ -694,7 +694,7 @@ class TextToVideoEngine:
                 result["output_bytes"] = voice.get("bytes", result["output_bytes"])
 
             # Keep VidGrid scene exports self-contained: mux the matching
-            # per-scene narration clip into each ten-second MP4 independently.
+            # per-scene narration clip into each scene MP4 at the selected duration independently.
             if vidgrid_compatible and scene_clips:
                 if voice and voice.get("narration_style") == "per_scene":
                     from modules.ai_video_studio.media.audio import mux_audio_into_video
@@ -767,7 +767,7 @@ class TextToVideoEngine:
                     scene_clip["scene_index"], "completed", "clip_ready",
                     clip_path=scene_clip["output_path"],
                     clip_bytes=scene_clip.get("bytes"),
-                    clip_duration=10.0,
+                    clip_duration=scene_duration,
                     clip_fps=fps,
                     clip_width=width,
                     clip_height=height,
