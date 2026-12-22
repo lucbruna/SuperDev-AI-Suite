@@ -385,6 +385,21 @@ def test_generate_async_uses_real_scene_images_and_vidgrid_ten_second_clips(monk
     assert all(event.get("scene_snapshot", {}).get("background_image_path") for event in render_events)
 
 
+def test_write_aligned_vidgrid_narration_uses_exact_scene_duration(tmp_path):
+    import numpy as np
+    from modules.ai_video_studio.media import dsp
+
+    source = tmp_path / "source.wav"
+    target = tmp_path / "aligned.wav"
+    dsp.write_audio(source, np.ones(22050, dtype=np.float32), sample_rate=22050)
+    result = engine_module._write_aligned_vidgrid_narration(
+        str(source), str(target), 2.0, sample_rate=22050,
+    )
+    aligned, actual_rate = dsp.read_audio(result, target_sr=22050)
+    assert actual_rate == 22050
+    assert len(aligned) == 44100
+
+
 def test_vidgrid_scene_clips_receive_matching_per_scene_narration(monkeypatch, tmp_path):
     class Planner:
         def plan(self, prompt, *, num_scenes, duration, timeout):
@@ -424,6 +439,7 @@ def test_vidgrid_scene_clips_receive_matching_per_scene_narration(monkeypatch, t
     monkeypatch.setattr(engine_module, "render_multi_scene_video", fake_render)
     monkeypatch.setattr(engine_module, "render_single_scene_clip", fake_scene_render)
     monkeypatch.setattr(engine_module.TextToVideoEngine, "_add_voiceover", fake_voice)
+    monkeypatch.setattr(engine_module, "_write_aligned_vidgrid_narration", lambda source, target, duration: str(target))
     monkeypatch.setattr("modules.ai_video_studio.media.audio.mux_audio_into_video", fake_mux)
     monkeypatch.setattr(engine_module, "get_generation_statistics", lambda: Stats())
 
@@ -436,9 +452,8 @@ def test_vidgrid_scene_clips_receive_matching_per_scene_narration(monkeypatch, t
         },
     }))
     assert len(mux_calls) == 2
-    assert [call[1] for call in mux_calls] == [
-        str(tmp_path / "voice-0.wav"), str(tmp_path / "voice-1.wav"),
-    ]
+    assert len(mux_calls) == 2
+    assert all(call[1].endswith("_aligned_narration.wav") for call in mux_calls)
     assert all(clip["audio_status"] == "per_scene_narration_muxed" for clip in result["scene_clips"])
     assert all(clip["output_path"].endswith("_voiced.mp4") for clip in result["scene_clips"])
 
@@ -471,6 +486,7 @@ def test_vidgrid_scene_narration_mux_failure_fails_generation(monkeypatch, tmp_p
     monkeypatch.setattr(engine_module, "render_multi_scene_video", fake_render)
     monkeypatch.setattr(engine_module, "render_single_scene_clip", fake_scene_render)
     monkeypatch.setattr(engine_module.TextToVideoEngine, "_add_voiceover", fake_voice)
+    monkeypatch.setattr(engine_module, "_write_aligned_vidgrid_narration", lambda source, target, duration: str(target))
     monkeypatch.setattr("modules.ai_video_studio.media.audio.mux_audio_into_video", failed_mux)
     monkeypatch.setattr(engine_module, "get_generation_statistics", lambda: Stats())
 
