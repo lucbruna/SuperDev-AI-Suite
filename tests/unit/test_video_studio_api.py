@@ -1540,6 +1540,58 @@ class TestVideoPreflight:
         assert any(item["id"] == "ffmpeg" and item["status"] == "ready" for item in body["checks"])
 
     @pytest.mark.asyncio
+    async def test_vidgrid_preflight_accepts_twenty_second_scene_clips(
+        self, client: AsyncClient, monkeypatch
+    ):
+        monkeypatch.setattr(
+            "modules.ai_video_studio.api.routes.video.shutil.which",
+            lambda name: f"/usr/bin/{name}",
+        )
+        monkeypatch.setattr(
+            "modules.ai_video_studio.api.routes.video._probe_image_api",
+            lambda _url: (True, None),
+        )
+        resp = await client.post(
+            "/api/v1/video-studio/videos/preflight",
+            json={
+                "project_id": "preflight-project",
+                "prompt": "cinematic test",
+                "num_scenes": 2,
+                "vidgrid_compatible": True,
+                "scene_duration_seconds": 20,
+                "frame_rate": 24,
+            },
+        )
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert body["duration_seconds"] == 40
+        assert body["clip_duration_seconds"] == 20
+        assert body["total_frames"] == 960
+
+    @pytest.mark.asyncio
+    async def test_preflight_rejects_unsupported_scene_duration(
+        self, client: AsyncClient, monkeypatch
+    ):
+        monkeypatch.setattr(
+            "modules.ai_video_studio.api.routes.video.shutil.which",
+            lambda name: f"/usr/bin/{name}",
+        )
+        monkeypatch.setattr(
+            "modules.ai_video_studio.api.routes.video._probe_image_api",
+            lambda _url: (True, None),
+        )
+        resp = await client.post(
+            "/api/v1/video-studio/videos/preflight",
+            json={
+                "project_id": "preflight-project",
+                "prompt": "invalid duration test",
+                "vidgrid_compatible": True,
+                "scene_duration_seconds": 12,
+            },
+        )
+        assert resp.status_code == 422
+
+    @pytest.mark.asyncio
     async def test_preflight_blocks_mp4_generation_without_ffmpeg(
         self, client: AsyncClient, monkeypatch
     ):
