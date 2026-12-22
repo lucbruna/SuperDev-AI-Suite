@@ -21,7 +21,7 @@ from typing import Any
 
 from fastapi import APIRouter, BackgroundTasks, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from modules.ai_video_studio.api.urls import to_download_url
 
@@ -93,6 +93,12 @@ class VideoGenerateRequest(BaseModel):
         if value not in {5, 10, 15, 20, 30}:
             raise ValueError("scene_duration_seconds must be one of 5, 10, 15, 20 or 30")
         return value
+
+    @model_validator(mode="after")
+    def _validate_total_scene_duration(self):
+        if self.vidgrid_compatible and self.num_scenes * self.scene_duration_seconds > 600:
+            raise ValueError("VidGrid scene clips cannot exceed 600 seconds total")
+        return self
 
     @field_validator("resolution")
     @classmethod
@@ -1097,13 +1103,25 @@ async def edit_video_job_scene_image(job_id: str, scene_index: int, req: SceneIm
                             detail=f"Narração da cena {scene_index + 1} inválida: {narration_exc}",
                         ) from narration_exc
 
+                    from modules.ai_video_studio.ai_video_generator.text_to_video.text_to_video_engine import (
+                        _write_aligned_vidgrid_narration,
+                    )
+                    aligned_audio_path = unique_filename(
+                        get_subsystem_dir("videos") / "vidgrid_clips",
+                        f"scene_{scene_index + 1:02d}_edited_aligned_narration",
+                        "wav",
+                    )
+                    await asyncio.to_thread(
+                        _write_aligned_vidgrid_narration,
+                        str(narration_path), str(aligned_audio_path), _scene_clip_duration(record),
+                    )
                     voiced_path = unique_filename(
                         get_subsystem_dir("videos") / "vidgrid_clips",
                         f"scene_{scene_index + 1:02d}_edited_voiced",
                         "mp4",
                     )
                     muxed = await asyncio.to_thread(
-                        mux_audio_into_video, clip_output_path, narration_path, voiced_path,
+                        mux_audio_into_video, clip_output_path, str(aligned_audio_path), voiced_path,
                     )
                     if muxed.get("muxed"):
                         clip_output_path = muxed["output_path"]
@@ -1874,9 +1892,20 @@ async def rebuild_stale_video_job_scene_clips(job_id: str, req: SceneClipRebuild
                             raise ValueError("Scene narration is missing or outside the approved voice asset directory")
                         current_narration_fingerprint = _asset_sha256(narration_path)
                         from modules.ai_video_studio.media.audio import mux_audio_into_video
+                        from modules.ai_video_studio.ai_video_generator.text_to_video.text_to_video_engine import (
+                            _write_aligned_vidgrid_narration,
+                        )
+                        aligned_audio_path = unique_filename(
+                            get_subsystem_dir("videos") / "vidgrid_clips",
+                            f"scene_{scene_index + 1:02d}_rebuilt_aligned_narration", "wav",
+                        )
+                        await asyncio.to_thread(
+                            _write_aligned_vidgrid_narration,
+                            str(narration_path), str(aligned_audio_path), _scene_clip_duration(record),
+                        )
                         voiced_path = unique_filename(get_subsystem_dir("videos") / "vidgrid_clips",
                                                        f"scene_{scene_index + 1:02d}_rebuilt_voiced", "mp4")
-                        muxed = await asyncio.to_thread(mux_audio_into_video, final_path, str(narration_path), voiced_path)
+                        muxed = await asyncio.to_thread(mux_audio_into_video, final_path, str(aligned_audio_path), voiced_path)
                         if muxed.get("muxed"):
                             final_path = muxed["output_path"]
                             narration_fingerprint = current_narration_fingerprint
@@ -2469,6 +2498,7 @@ async def resume_interrupted_generation(job_id: str, background_tasks: Backgroun
                 "scene_image_seed": params.get("scene_image_seed"),
                 "scene_image_timeout": params.get("scene_image_timeout", 180),
                 "vidgrid_compatible": params.get("vidgrid_compatible", record.get("vidgrid_compatible", False)),
+                "scene_duration_seconds": params.get("scene_duration_seconds", _scene_clip_duration(record)),
                 "checkpoint_scenes": scenes,
                 "checkpoint_scene_assets": params["checkpoint_scene_assets"],
                 "checkpoint_narration_clips": [
