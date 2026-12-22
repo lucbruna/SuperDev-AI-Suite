@@ -560,13 +560,16 @@ def mix_tracks(
     sample_rate: int = SAMPLE_RATE,
 ) -> np.ndarray:
     """Mix a list of ``{samples, offset, gain, pan}`` dicts into one mono buffer."""
+    if total_duration is not None and total_duration < 0:
+        raise ValueError("total_duration must be non-negative")
+    initial_duration = 1.0 if total_duration is None else total_duration
     if not tracks:
-        return np.zeros(int((total_duration or 1.0) * sample_rate), dtype=np.float32)
-    length = int((total_duration or 1.0) * sample_rate)
+        return np.zeros(int(round(initial_duration * sample_rate)), dtype=np.float32)
+    length = int(round(initial_duration * sample_rate))
     placements: list[tuple[np.ndarray, int, int, float]] = []
     for tr in tracks:
         samples = np.asarray(tr["samples"], dtype=np.float64)
-        offset = int(tr.get("offset", 0.0) * sample_rate)
+        offset = int(round(tr.get("offset", 0.0) * sample_rate))
         gain = float(tr.get("gain", 1.0))
         # Negative offsets represent audio that begins before the timeline.
         # Trim that pre-roll instead of relying on NumPy's negative indexing.
