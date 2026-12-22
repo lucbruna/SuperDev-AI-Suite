@@ -31,6 +31,22 @@ from modules.ai_video_studio.ai_video_generator.generation_statistics import get
 
 logger = logging.getLogger(__name__)
 
+
+def _write_aligned_vidgrid_narration(audio_path: str, output_path: str, duration: float, *, sample_rate: int = 44100) -> str:
+    """Write narration with exactly the requested scene duration."""
+    from modules.ai_video_studio.media import dsp
+
+    if duration <= 0:
+        raise ValueError("VidGrid narration duration must be positive")
+    audio, actual_rate = dsp.read_audio(audio_path, target_sr=sample_rate)
+    if len(audio) == 0:
+        raise ValueError("VidGrid narration audio is empty")
+    target_samples = max(1, int(round(duration * actual_rate)))
+    stretched = dsp.time_stretch(audio, len(audio) / target_samples)
+    aligned = dsp.resample(stretched, target_samples)
+    dsp.write_audio(output_path, aligned, sample_rate=actual_rate)
+    return output_path
+
 def _is_reusable_vidgrid_clip(
     saved: dict[str, Any],
     *,
@@ -697,15 +713,25 @@ class TextToVideoEngine:
                                 )
                             scene_clip["audio_status"] = "no_scene_narration"
                             continue
+                        clip_output_dir = get_subsystem_dir("videos") / "vidgrid_clips"
+                        aligned_audio_path = unique_filename(
+                            clip_output_dir,
+                            f"scene_{scene_clip['scene_index'] + 1:02d}_aligned_narration",
+                            "wav",
+                        )
+                        await asyncio.to_thread(
+                            _write_aligned_vidgrid_narration, audio_path, str(aligned_audio_path), 10.0,
+                        )
+                        narration_clip["aligned_audio_path"] = str(aligned_audio_path)
                         voiced_path = unique_filename(
-                            get_subsystem_dir("videos") / "vidgrid_clips",
+                            clip_output_dir,
                             f"scene_{scene_clip['scene_index'] + 1:02d}_voiced",
                             "mp4",
                         )
                         mux_result = await asyncio.to_thread(
                             mux_audio_into_video,
                             scene_clip["output_path"],
-                            audio_path,
+                            str(aligned_audio_path),
                             voiced_path,
                         )
                         if mux_result.get("muxed"):
@@ -741,7 +767,7 @@ class TextToVideoEngine:
                     clip_height=height,
                     clip_audio_status=scene_clip.get("audio_status"),
                     clip_narration_path=(
-                        (narration_by_index.get(scene_clip["scene_index"]) or {}).get("audio_path")
+                        (narration_by_index.get(scene_clip["scene_index"]) or {}).get("aligned_audio_path")
                         if scene_clip.get("audio_status") == "per_scene_narration_muxed"
                         and voice and voice.get("narration_style") == "per_scene"
                         else None
