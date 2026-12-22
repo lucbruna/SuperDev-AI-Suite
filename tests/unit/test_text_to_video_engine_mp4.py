@@ -95,7 +95,8 @@ def test_generate_async_can_write_timed_srt_sidecar(monkeypatch, tmp_path) -> No
         def plan(self, prompt, *, num_scenes, duration, timeout):
             return {
                 "scenes": [
-                    {"duration": 2.0, "description": "Direção visual", "voiceover_text": "Esta é a fala."},
+                    {"duration": 2.0, "description": "Direção visual", "voiceover_text": "Esta é a fala.",
+                     "transition_out": {"type": "crossfade", "duration_frames": 12}},
                     {"duration": 1.0, "narration": "Segunda fala."},
                 ],
                 "provider": "deterministic",
@@ -113,7 +114,7 @@ def test_generate_async_can_write_timed_srt_sidecar(monkeypatch, tmp_path) -> No
             return {"file_path": output_path, "cue_count": 2, "duration": 3.0}
 
     def fake_render(scenes, output_path, **kwargs):
-        return {"output_path": str(output_path), "frames": 72, "bytes": 123, "engine": "ffmpeg"}
+        return {"output_path": str(output_path), "frames": 60, "bytes": 123, "engine": "ffmpeg"}
 
     monkeypatch.setattr(engine_module, "get_scene_planner", lambda: Planner())
     monkeypatch.setattr(engine_module, "get_subsystem_dir", lambda _name: tmp_path)
@@ -145,15 +146,15 @@ def test_generate_async_can_write_timed_srt_sidecar(monkeypatch, tmp_path) -> No
     )
 
     assert captured["scenes"] == [
-        {"text": "Esta é a fala.", "duration": 2.0, "start_offset": 0.0},
-        {"text": "Segunda fala.", "duration": 1.0, "start_offset": 2.0},
+        {"text": "Esta é a fala.", "duration": 1.5, "start_offset": 0.0},
+        {"text": "Segunda fala.", "duration": 1.0, "start_offset": 1.5},
     ]
     assert result["subtitles"]["format"] == "srt"
     assert result["subtitles"]["cue_count"] == 2
     assert result["subtitles"]["file_path"].endswith(".srt")
     subtitle_track = next(track for track in result["edit_timeline"]["tracks"] if track["type"] == "subtitle")
     assert len(subtitle_track["clips"]) == 2
-    assert subtitle_track["clips"][1]["start_frame"] == 48
+    assert subtitle_track["clips"][1]["start_frame"] == 36
 
 
 def test_narration_builder_prefers_authored_speech_to_visual_description() -> None:
