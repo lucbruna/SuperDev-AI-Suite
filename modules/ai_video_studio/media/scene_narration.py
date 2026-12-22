@@ -283,7 +283,8 @@ def build_narration_tracks(
     # Only clips that actually produced audio land on the timeline; scenes
     # with no text (or failed TTS) stay silent at their slot.
     lines = [
-        {"text": c["text"], "start": c["start"], "end": c["end"], "audio_path": c["audio_path"]}
+        {"text": c["text"], "start": c["start"], "end": c["end"], "audio_path": c["audio_path"],
+         "scene_index": c.get("index")}
         for c in clips
         if c.get("audio_path")
     ]
@@ -441,7 +442,25 @@ async def synthesize_scene_narration_async(
     total_duration = round(offsets[-1] + last_duration, 6) if offsets else 0.0
     out_dir = Path(output_dir or get_subsystem_dir("videos"))
     audio_track = str(unique_filename(out_dir, "scene_narration_track", "wav"))
-    tracks = build_narration_tracks(clips)
+    try:
+        tracks = build_narration_tracks(clips)
+    except ValueError as exc:
+        reason = str(exc)
+        failed_indices = [
+            int(clip["index"]) for clip in clips
+            if clip.get("audio_path") and f"scene {clip.get('index')} " in reason
+            and isinstance(clip.get("index"), int)
+        ]
+        return {
+            "muxed": False,
+            "reason": f"narration could not be aligned: {reason}",
+            "clips": clips,
+            "failed_scene_indices": failed_indices,
+            "narration_complete": False,
+            "voice_id": voice_id,
+            "language": language,
+            "narration_style": "per_scene",
+        }
     audio_report = export_audio_track(tracks, audio_track, total_duration=total_duration)
 
     out = output_path or str(unique_filename(out_dir, "text_to_video_scene_voiced", "mp4"))
