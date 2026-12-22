@@ -127,6 +127,12 @@ class SubtitleStudioService:
                 cues.extend(cues_for_scene(text, duration, start_offset=start_offset, max_chars=max_chars))
             offset = max(offset, start_offset + duration)
 
+        # SRT cue identifiers are document-wide, not scene-local. Each
+        # call to cues_for_scene starts numbering at one, so renumber after
+        # all scene cues have been assembled.
+        for index, cue in enumerate(cues, start=1):
+            cue.index = index
+
         with open(path, "w", encoding="utf-8") as f:
             f.write("\n".join(c.to_srt() for c in cues))
 
