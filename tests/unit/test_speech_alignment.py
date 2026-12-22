@@ -6,7 +6,7 @@ from modules.ai_video_studio.media import dsp
 
 
 def test_place_clips_corrects_phase_vocoder_length_to_exact_slot(monkeypatch):
-    source = np.ones(1000, dtype=np.float32)
+    source = np.ones(1600, dtype=np.float32)
     monkeypatch.setattr(dsp, "read_audio", lambda *_args, **_kwargs: (source, 1000))
     monkeypatch.setattr(dsp, "time_stretch", lambda audio, _rate: audio[:-17])
 
@@ -20,11 +20,11 @@ def test_place_clips_corrects_phase_vocoder_length_to_exact_slot(monkeypatch):
     assert tracks[0]["offset"] == 1.25
 
 
-def test_place_clips_rejects_ratio_that_would_overrun_next_dialogue(monkeypatch):
+def test_place_clips_rejects_speed_up_that_would_overrun_next_dialogue(monkeypatch):
     source = np.ones(4000, dtype=np.float32)
     monkeypatch.setattr(dsp, "read_audio", lambda *_args, **_kwargs: (source, 1000))
 
-    with pytest.raises(ValueError, match="supported range"):
+    with pytest.raises(ValueError, match="maximum supported ratio"):
         speech_alignment.place_clips(
             [{"text": "long line", "start": 0.0, "end": 1.0, "audio_path": "voice.wav"}],
             sample_rate=1000,
@@ -44,3 +44,20 @@ def test_place_clips_rejects_invalid_slot_and_empty_audio(monkeypatch):
             [{"start": 0.0, "end": 1.0, "audio_path": "voice.wav"}],
             sample_rate=1000,
         )
+
+def test_place_clips_preserves_natural_duration_for_short_speech(monkeypatch):
+    source = np.ones(400, dtype=np.float32)
+    monkeypatch.setattr(dsp, "read_audio", lambda *_args, **_kwargs: (source, 1000))
+    monkeypatch.setattr(
+        dsp, "time_stretch",
+        lambda *_args, **_kwargs: pytest.fail("short speech must not be slowed down"),
+    )
+
+    tracks = speech_alignment.place_clips(
+        [{"text": "short line", "start": 0.0, "end": 1.0, "audio_path": "voice.wav"}],
+        sample_rate=1000,
+    )
+
+    assert len(tracks[0]["samples"]) == 400
+    assert tracks[0]["offset"] == 0.0
+
