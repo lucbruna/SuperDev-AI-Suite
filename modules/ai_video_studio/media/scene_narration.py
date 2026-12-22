@@ -172,11 +172,12 @@ def remap_narration_clips_for_edits(
 def build_edited_subtitle_scenes(
     scenes: list[dict[str, Any]], narration_clips: list[dict[str, Any]] | None,
     *, fps: int = 24, per_scene_narration: bool = False,
+    fallback_duration: float = 3.0,
 ) -> list[dict[str, Any]]:
     """Build captions aligned to the edited timeline and actual speech assets."""
     if fps < 1:
         raise ValueError("fps must be at least 1")
-    offsets = compute_scene_offsets(scenes, fps=fps)
+    offsets = compute_scene_offsets(scenes, fallback_duration=fallback_duration, fps=fps)
     clips_by_source = {
         int(clip.get("index", -1)): clip for clip in (narration_clips or [])
         if isinstance(clip, dict)
@@ -193,7 +194,9 @@ def build_edited_subtitle_scenes(
             text = scene_narration_text(scene)
         if not text.strip():
             continue
-        end = _scene_speech_end(scenes, position, start, fps=fps)
+        end = _scene_speech_end(
+            scenes, position, start, fps=fps, fallback_duration=fallback_duration
+        )
         output.append({"text": text, "duration": round(end - start, 6), "start_offset": start})
     return output
 
