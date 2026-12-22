@@ -47,6 +47,17 @@ _MIN_DIMENSION = 64
 _MAX_DIMENSION = 7680  # 8K UHD longest edge
 
 
+def _scene_clip_duration(record: dict) -> float:
+    """Return the configured scene-clip duration, including legacy 10s jobs."""
+    params = record.get("params") or {}
+    try:
+        value = params.get("scene_duration_seconds", record.get("clip_duration_seconds", 10.0))
+        duration = float(value)
+    except (TypeError, ValueError):
+        return 10.0
+    return duration if duration in {5.0, 10.0, 15.0, 20.0, 30.0} else 10.0
+
+
 class VideoGenerateRequest(BaseModel):
     project_id: str = Field(..., description="Project to generate video for")
     prompt: str = Field(..., min_length=1, max_length=5000)
@@ -73,7 +84,15 @@ class VideoGenerateRequest(BaseModel):
     scene_image_steps: int = Field(default=20, ge=1, le=60)
     scene_image_seed: int | None = Field(default=None, ge=0, le=2147483647, description="Optional reproducible base seed for all scene images")
     scene_image_timeout: float = Field(default=180.0, ge=1.0, le=900.0, description="Per-scene provider timeout; auto mode falls back after the first provider failure")
-    vidgrid_compatible: bool = Field(default=False, description="Render every storyboard clip at exactly 10 seconds for VidGrid")
+    vidgrid_compatible: bool = Field(default=False, description="Export each scene as a standalone MP4 clip")
+    scene_duration_seconds: int = Field(default=10, description="Scene clip duration: 5, 10, 15, 20 or 30 seconds")
+
+    @field_validator("scene_duration_seconds")
+    @classmethod
+    def _validate_scene_duration(cls, value: int) -> int:
+        if value not in {5, 10, 15, 20, 30}:
+            raise ValueError("scene_duration_seconds must be one of 5, 10, 15, 20 or 30")
+        return value
 
     @field_validator("resolution")
     @classmethod
@@ -531,13 +550,12 @@ def _ordered_vidgrid_clip_paths(record: dict, scenes: list[dict]) -> list[str]:
         if path is None or video_root not in path.parents or not path.is_file() or path.stat().st_size <= 0:
             invalid.append(scene_index)
             continue
-        # VidGrid accepts ten-second scene files. Refuse known mismatches
-        # rather than silently exporting a mixed-duration clip set.
+        # Scene packages must contain clips matching the selected duration.
         try:
             clip_duration = float(clip.get("duration")) if clip.get("duration") is not None else None
         except (TypeError, ValueError):
             clip_duration = -1.0
-        if clip_duration is not None and abs(clip_duration - 10.0) > 0.05:
+        if clip_duration is not None and abs(clip_duration - _scene_clip_duration(record)) > 0.05:
             invalid.append(scene_index)
             continue
         # Metadata can be stale or forged: inspect the actual MP4 container
@@ -547,7 +565,7 @@ def _ordered_vidgrid_clip_paths(record: dict, scenes: list[dict]) -> list[str]:
             invalid.append(scene_index)
             continue
         measured_duration = probe.get("duration_seconds")
-        if measured_duration is not None and abs(float(measured_duration) - 10.0) > 0.05:
+        if measured_duration is not None and abs(float(measured_duration) - _scene_clip_duration(record)) > 0.05:
             invalid.append(scene_index)
             continue
         # A scene clip must not pass final export when its required per-scene
@@ -680,7 +698,7 @@ def _scene_clip_recovery_plan(record: dict) -> dict:
                 reasons.append("frame_rate_changed")
             if clip.get("duration") is not None:
                 try:
-                    if abs(float(clip.get("duration")) - 10.0) > 0.05:
+                    if abs(float(clip.get("duration")) - _scene_clip_duration(record)) > 0.05:
                         reasons.append("vidgrid_clip_duration_not_10_seconds")
                 except (TypeError, ValueError):
                     reasons.append("vidgrid_clip_duration_invalid")
@@ -692,7 +710,7 @@ def _scene_clip_recovery_plan(record: dict) -> dict:
                 if probe.get("status") in {"corrupt", "unreadable"}:
                     reasons.append("vidgrid_clip_mp4_invalid")
                 measured_duration = probe.get("duration_seconds")
-                if measured_duration is not None and abs(float(measured_duration) - 10.0) > 0.05:
+                if measured_duration is not None and abs(float(measured_duration) - _scene_clip_duration(record)) > 0.05:
                     reasons.append("vidgrid_clip_measured_duration_not_10_seconds")
                 elif probe.get("probe_status") == "not_verified":
                     warnings.append("vidgrid_clip_mp4_not_verified")
@@ -1046,7 +1064,7 @@ async def edit_video_job_scene_image(job_id: str, scene_index: int, req: SceneIm
 
             width, height = _parse_resolution(record.get("resolution") or params.get("resolution", "1280x720"))
             fps = max(1, int(record.get("frame_rate") or params.get("frame_rate") or 24))
-            scene["duration"] = 10.0
+            scene["duration"] = _scene_clip_duration(record)
             clip_path = unique_filename(
                 get_subsystem_dir("videos") / "vidgrid_clips",
                 f"scene_{scene_index + 1:02d}_edited",
@@ -1054,7 +1072,7 @@ async def edit_video_job_scene_image(job_id: str, scene_index: int, req: SceneIm
             )
             rendered_clip = await asyncio.to_thread(
                 render_single_scene_clip, scene, clip_path,
-                duration=10.0, fps=fps, width=width, height=height,
+                duration=_scene_clip_duration(record), fps=fps, width=width, height=height,
                 require_mp4=True, studio_id=studio_id,
             )
             clip_output_path = rendered_clip["output_path"]
@@ -1096,7 +1114,7 @@ async def edit_video_job_scene_image(job_id: str, scene_index: int, req: SceneIm
             elif voiceover.get("narration_style") == "single_track":
                 audio_status = "single_track_not_split"
             scene_clip_result = {
-                "scene_index": scene_index, "duration": 10.0, "fps": fps,
+                "scene_index": scene_index, "duration": _scene_clip_duration(record), "fps": fps,
                 "width": width, "height": height, "output_path": clip_output_path,
                 "output_url": to_download_url(clip_output_path),
                 "bytes": Path(clip_output_path).stat().st_size,
@@ -1833,11 +1851,11 @@ async def rebuild_stale_video_job_scene_clips(job_id: str, req: SceneClipRebuild
                 results.append({"scene_index": scene_index, "status": "failed", "error": "Approved image missing or outside asset directory"})
                 continue
             try:
-                scene["duration"] = 10.0
+                scene["duration"] = _scene_clip_duration(record)
                 clip_path = unique_filename(get_subsystem_dir("videos") / "vidgrid_clips",
                                             f"scene_{scene_index + 1:02d}_rebuilt", "mp4")
                 rendered = await asyncio.to_thread(
-                    render_single_scene_clip, scene, clip_path, duration=10.0, fps=fps,
+                    render_single_scene_clip, scene, clip_path, duration=_scene_clip_duration(record), fps=fps,
                     width=width, height=height, require_mp4=True,
                     studio_id=params.get("studio_id") or "custom",
                 )
@@ -1867,7 +1885,7 @@ async def rebuild_stale_video_job_scene_clips(job_id: str, req: SceneClipRebuild
                             reason = str(muxed.get("reason") or "audio mux failed")[:200]
                             raise ValueError("Scene narration could not be embedded: {}".format(reason))
                 clip = {
-                    "scene_index": scene_index, "duration": 10.0, "fps": fps,
+                    "scene_index": scene_index, "duration": _scene_clip_duration(record), "fps": fps,
                     "width": width, "height": height, "output_path": final_path,
                     "output_url": to_download_url(final_path), "bytes": Path(final_path).stat().st_size,
                     "encode_engine": rendered.get("engine"), "audio_status": audio_status,
@@ -2027,7 +2045,7 @@ async def generate_video_job_scene_motion(job_id: str, scene_index: int, req: Sc
     try:
         width, height = _parse_resolution(params.get("resolution") or record.get("resolution") or "1280x720")
         fps = int(params.get("frame_rate") or record.get("frame_rate") or 24)
-        duration = 10.0 if record.get("vidgrid_compatible") else float(scene.get("duration") or 3.0)
+        duration = _scene_clip_duration(record) if record.get("vidgrid_compatible") else float(scene.get("duration") or 3.0)
         from modules.ai_video_studio.ai_video_generator.image_to_video.image_to_video_engine import ImageToVideoEngine
         result = await asyncio.to_thread(
             ImageToVideoEngine().generate,
@@ -2164,8 +2182,8 @@ async def preflight_video_generation(req: VideoGenerateRequest):
     warnings = [item["message"] for item in checks if item["status"] in {"warning", "missing", "optional", "configured_unverified"}]
     if req.voiceover:
         warnings.append("A disponibilidade do mecanismo TTS e da voz será confirmada durante a síntese.")
-    total_seconds = req.num_scenes * 10 if req.vidgrid_compatible else req.duration_seconds
-    clip_seconds = 10 if req.vidgrid_compatible else None
+    total_seconds = req.num_scenes * req.scene_duration_seconds if req.vidgrid_compatible else req.duration_seconds
+    clip_seconds = req.scene_duration_seconds if req.vidgrid_compatible else None
     width, height = _parse_resolution(req.resolution)
     if width * height >= 1920 * 1080 and req.frame_rate >= 30:
         warnings.append("Resolução/FPS elevados podem tornar a renderização lenta em hardware de entrada.")
@@ -2198,7 +2216,7 @@ async def generate_video(req: VideoGenerateRequest, background_tasks: Background
         "voiceover": None, "subtitles": None, "edit_timeline": None, "error": None,
         "scene_progress": [],
         "vidgrid_compatible": req.vidgrid_compatible,
-        "clip_duration_seconds": 10.0 if req.vidgrid_compatible else None,
+        "clip_duration_seconds": float(req.scene_duration_seconds) if req.vidgrid_compatible else None,
         "scene_image_mode": req.scene_image_mode,
     }
 
@@ -2290,6 +2308,7 @@ async def generate_video(req: VideoGenerateRequest, background_tasks: Background
                         "scene_image_seed": r.scene_image_seed,
                         "scene_image_timeout": r.scene_image_timeout,
                         "vidgrid_compatible": r.vidgrid_compatible,
+                        "scene_duration_seconds": r.scene_duration_seconds,
                     },
                 },
                 progress_callback=_on_render_progress,
@@ -2381,7 +2400,7 @@ async def generate_video(req: VideoGenerateRequest, background_tasks: Background
         job_id=job_id,
         project_id=req.project_id,
         status="queued",
-        estimated_seconds=(req.num_scenes * 10.0 if req.vidgrid_compatible else req.duration_seconds) * 2,
+        estimated_seconds=(req.num_scenes * req.scene_duration_seconds if req.vidgrid_compatible else req.duration_seconds) * 2,
         message="Video generation queued",
         format=req.format,
     )
@@ -2580,7 +2599,7 @@ async def update_video_job_timeline(job_id: str, req: TimelineEditRequest):
     params = record.get("params") or {}
     fps = int(params.get("frame_rate") or record.get("frame_rate") or 24)
     if record.get("vidgrid_compatible"):
-        expected_frames = fps * 10
+        expected_frames = fps * int(_scene_clip_duration(record))
         invalid_durations = [
             item.scene_index for item in req.scene_edits
             if item.duration_frames is not None and item.duration_frames != expected_frames
@@ -2588,7 +2607,7 @@ async def update_video_job_timeline(job_id: str, req: TimelineEditRequest):
         if invalid_durations:
             raise HTTPException(
                 status_code=422,
-                detail=f"VidGrid mode requires exactly 10 seconds ({expected_frames} frames) per scene; invalid scenes: {invalid_durations}",
+                detail=f"Scene clip mode requires exactly {_scene_clip_duration(record):g} seconds ({expected_frames} frames) per scene; invalid scenes: {invalid_durations}",
             )
     try:
         source_scenes = record["_source_scenes"]
@@ -2819,7 +2838,7 @@ async def regenerate_video_job_scene_narration(
         "previous_asset_preserved": bool(previous_path),
         "scene_clip_rebuild_required": bool(record.get("vidgrid_compatible")),
         "full_mp4_render_required": True,
-        "message": "Somente a fala desta cena foi regenerada. O clipe de 10 segundos precisa ser reconstruído e o MP4 completo reexportado; as demais cenas e arquivos foram preservados.",
+        "message": f"Somente a fala desta cena foi regenerada. O clipe de {_scene_clip_duration(record):g} segundos precisa ser reconstruído e o MP4 completo reexportado; as demais cenas e arquivos foram preservados.",
     }
 
 
@@ -3158,7 +3177,7 @@ async def render_video_job_edits(job_id: str):
                 if hard_cuts_only:
                     concat_result = await asyncio.to_thread(
                         concat_vidgrid_scene_clips, vidgrid_clip_paths, output_path,
-                        fps=fps, width=width, height=height, expected_scene_duration=10.0,
+                        fps=fps, width=width, height=height, expected_scene_duration=_scene_clip_duration(record),
                     )
                     if concat_result.get("used"):
                         vidgrid_stream_copy_used = True
