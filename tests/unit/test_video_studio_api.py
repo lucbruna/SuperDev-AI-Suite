@@ -409,6 +409,9 @@ class TestGenerateVoiceover:
                 "voice_pitch": 1.05,
                 "voiceover_mode": "per_scene",
                 "generate_subtitles": True,
+                "num_scenes": 2,
+                "vidgrid_compatible": True,
+                "scene_duration_seconds": 20,
             },
         )
         assert resp.status_code == 202
@@ -426,6 +429,8 @@ class TestGenerateVoiceover:
         assert params["voice_pitch"] == 1.05
         assert params["voiceover_mode"] == "per_scene"
         assert params["generate_subtitles"] is True
+        assert params["scene_duration_seconds"] == 20
+        assert params["vidgrid_compatible"] is True
 
     @pytest.mark.asyncio
     async def test_defaults_voiceover_off(self, client: AsyncClient, fake_engine: _FakeEngine):
