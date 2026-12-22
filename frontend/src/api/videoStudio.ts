@@ -321,6 +321,7 @@ export interface StudioJob {
     scene_image_seed?: number | null;
     scene_image_timeout?: number;
     vidgrid_compatible?: boolean;
+    scene_duration_seconds?: 5 | 10 | 15 | 20 | 30;
     llm_timeout?: number;
   } | null;
   ai_planner?: string | null;
