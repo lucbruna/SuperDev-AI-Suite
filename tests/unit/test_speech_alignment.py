@@ -61,3 +61,12 @@ def test_place_clips_preserves_natural_duration_for_short_speech(monkeypatch):
     assert len(tracks[0]["samples"]) == 400
     assert tracks[0]["offset"] == 0.0
 
+def test_place_clips_rejects_short_audio_when_phase_vocoder_cannot_stretch(monkeypatch):
+    source = dsp.sine(100.0, 1.6, sample_rate=1000)
+    monkeypatch.setattr(dsp, "read_audio", lambda *_args, **_kwargs: (source, 1000))
+
+    with pytest.raises(ValueError, match="too short for pitch-preserving time stretch"):
+        speech_alignment.place_clips(
+            [{"text": "short line", "start": 0.0, "end": 1.0, "audio_path": "voice.wav"}],
+            sample_rate=1000,
+        )
