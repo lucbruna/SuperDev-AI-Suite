@@ -95,7 +95,7 @@ class VideoGenerateRequest(BaseModel):
         return value
 
     @model_validator(mode="after")
-    def _validate_total_scene_duration(self):
+    def _validate_total_scene_duration(self) -> "VideoGenerateRequest":
         if self.vidgrid_compatible and self.num_scenes * self.scene_duration_seconds > 600:
             raise ValueError("VidGrid scene clips cannot exceed 600 seconds total")
         return self
